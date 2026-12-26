@@ -311,9 +311,9 @@ export function ZTools<ParamT>(
           toolName: string,
           toolIndex: number
         ) => {
+          let parsedArgs: ParamT;
           try {
-            const parsedArgs = tool.parameters.parse(JSON.parse(args));
-            await tool.onCall?.(parsedArgs, toolCallId, toolName, toolIndex);
+            parsedArgs = tool.parameters.parse(JSON.parse(args));
           } catch (error) {
             console.error(
               `Error parsing arguments for tool ${tool.name}:`,
@@ -321,10 +321,11 @@ export function ZTools<ParamT>(
             );
             if (tool.onParseError !== undefined) {
               await tool.onParseError(error, args);
-            } else {
-              throw error;
+              return;
             }
+            throw error;
           }
+          await tool.onCall?.(parsedArgs, toolCallId, toolName, toolIndex);
         },
         onFormatAndYield: tool.onFormatAndYield
           ? async (
@@ -454,16 +455,17 @@ export function ZFunction<ParamT>(
           // do nothing
           return;
         }
+        let args: ParamT;
         try {
-          const args = props.parameters.parse(JSON.parse(rawArgs));
-          await props.onCall(args);
+          args = props.parameters.parse(JSON.parse(rawArgs));
         } catch (error) {
           if (props.onParseError !== undefined) {
             await props.onParseError(error, rawArgs);
-          } else {
-            throw error;
+            return;
           }
+          throw error;
         }
+        await props.onCall(args);
       }}
     />
   );

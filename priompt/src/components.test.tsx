@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import * as Priompt from "./index";
 import {
   isChatPrompt,
@@ -10,6 +11,8 @@ import {
   AssistantMessage,
   Function,
   FunctionMessage,
+  ZFunction,
+  ZTools,
   ToolResultMessage,
   ImageComponent,
   SystemMessage,
@@ -81,6 +84,82 @@ describe("SystemMessage", () => {
     expect(openAIPrompt[2].role === "user").toBe(true);
     if (openAIPrompt[2].role !== "user") return;
     expect(openAIPrompt[2].name).toBeUndefined();
+  });
+});
+
+describe("Zod call handlers", () => {
+  const options = {
+    tokenLimit: 1000,
+    tokenizer: getTokenizerByName_ONLY_FOR_OPENAI_TOKENIZERS("cl100k_base"),
+  };
+
+  it("only routes invalid function arguments to onParseError", async () => {
+    const failure = new Error("callback failed");
+    const onParseError = vi.fn(async () => {});
+    const rendered = await render(
+      <ZFunction
+        name="echo"
+        description="Echo a string"
+        parameters={z.object({ text: z.string() })}
+        onCall={async () => {
+          throw failure;
+        }}
+        onParseError={onParseError}
+      />,
+      options
+    );
+    const call = (args: string) =>
+      rendered.outputHandlers[0]({
+        role: "assistant",
+        function_call: { name: "echo", arguments: args },
+      });
+
+    await call("{}");
+    expect(onParseError).toHaveBeenCalledWith(expect.any(z.ZodError), "{}");
+    await expect(call('{"text":"ok"}')).rejects.toBe(failure);
+    expect(onParseError).toHaveBeenCalledTimes(1);
+  });
+
+  it("propagates tool callback failures after parsing streamed arguments", async () => {
+    const failure = new Error("tool failed");
+    const onParseError = vi.fn(async () => {});
+    const rendered = await render(
+      <ZTools
+        tools={[
+          {
+            name: "echo",
+            description: "Echo a string",
+            parameters: z.object({ text: z.string() }),
+            onCall: async () => {
+              throw failure;
+            },
+            onParseError,
+          },
+        ]}
+        onReturn={async (stream) => {
+          for await (const _ of stream) {
+            // Consume the stream to dispatch the tool call.
+          }
+        }}
+      />,
+      options
+    );
+    async function* stream(): AsyncGenerator<ChatCompletionResponseMessage> {
+      yield {
+        role: "assistant",
+        tool_calls: [
+          {
+            index: 0,
+            id: "call",
+            type: "function",
+            function: { name: "echo", arguments: '{"text":"ok"}' },
+          },
+        ],
+      };
+    }
+
+    await expect(rendered.streamHandlers[0](stream())).rejects.toBe(failure);
+    expect(onParseError).not.toHaveBeenCalled();
   });
 });
 
