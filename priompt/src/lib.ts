@@ -2831,42 +2831,43 @@ export async function promptToTokens(prompt: RenderedPrompt, tokenizer: PriomptT
 export function openAIChatMessagesToPrompt(messages: ChatCompletionRequestMessage[]): ChatPrompt {
 	return {
 		type: "chat",
-		messages: messages.map(m => {
-			let c: ChatPromptMessage;
-			if (Array.isArray(m.content)) {
-				if (m.role === "function") {
-					c = {
-						role: "function",
-						to: undefined,
-						content: m.content.map(c => c.type === 'text' ? c.text : "").join(""),
-						name: m.name ?? "",
-					}
-					return c;
-				}
-				c = {
-					role: m.role,
-					to: undefined,
-					content: m.content.map(c => c.type === 'text' ? c.text : "").join(""),
-					images: m.content.filter(c => c.type === 'image_url') as ImagePromptContent[],
-				}
-				return c;
-			} else {
-				if (m.role === "function") {
-					c = {
-						role: "function",
-						to: undefined,
-						content: m.content ?? "",
-						name: m.name ?? "",
-					}
-					return c;
-				}
-				c = {
-					role: m.role,
-					to: undefined,
-					content: m.content ?? ""
-				}
-				return c;
+		messages: messages.map((m): ChatPromptMessage => {
+			const content = Array.isArray(m.content)
+				? m.content.map(c => c.type === 'text' ? c.text : "").join("")
+				: m.content ?? "";
+			if (m.role === "function") {
+				return { role: m.role, to: undefined, content, name: m.name ?? "" };
 			}
+			const message: ChatPromptMessage = { role: m.role, to: undefined, content };
+			if (message.role === "assistant") {
+				const call = m.function_call;
+				if (call?.name !== undefined && call.arguments !== undefined) {
+					message.functionCall = { name: call.name, arguments: call.arguments };
+				} else if (m.tool_calls) {
+					const calls = m.tool_calls.flatMap(({ type, id, index, function: fn }, position) => {
+						if (type !== "function" || id === undefined || fn?.name === undefined || fn.arguments === undefined) {
+							return [];
+						}
+						return [{
+							id,
+							index: index ?? position,
+							tool: { type, function: { name: fn.name, arguments: fn.arguments } },
+						}];
+					});
+					if (calls.length > 0) {
+						message.toolCalls = calls;
+					}
+				}
+			} else if (m.name !== undefined) {
+				message.name = m.name;
+			}
+			if (message.role === "tool") {
+				message.to = m.tool_call_id;
+			}
+			if (message.role === "user" && Array.isArray(m.content)) {
+				message.images = m.content.filter(c => c.type === 'image_url') as ImagePromptContent[];
+			}
+			return message;
 		})
 	}
 }
