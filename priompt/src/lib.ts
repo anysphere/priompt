@@ -2843,9 +2843,26 @@ export function openAIChatMessagesToPrompt(messages: ChatCompletionRequestMessag
 				const call = m.function_call;
 				if (call?.name !== undefined && call.arguments !== undefined) {
 					message.functionCall = { name: call.name, arguments: call.arguments };
+				} else if (m.tool_calls) {
+					const calls = m.tool_calls.flatMap(({ type, id, index, function: fn }, position) => {
+						if (type !== "function" || id === undefined || fn?.name === undefined || fn.arguments === undefined) {
+							return [];
+						}
+						return [{
+							id,
+							index: index ?? position,
+							tool: { type, function: { name: fn.name, arguments: fn.arguments } },
+						}];
+					});
+					if (calls.length > 0) {
+						message.toolCalls = calls;
+					}
 				}
 			} else if (m.name !== undefined) {
 				message.name = m.name;
+			}
+			if (message.role === "tool") {
+				message.to = m.tool_call_id;
 			}
 			if (message.role === "user" && Array.isArray(m.content)) {
 				message.images = m.content.filter(c => c.type === 'image_url') as ImagePromptContent[];

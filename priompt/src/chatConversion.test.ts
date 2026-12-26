@@ -14,6 +14,43 @@ describe("OpenAI chat message conversion", () => {
     ]);
   });
 
+  it("keeps parallel tool calls paired with their results", () => {
+    const calls = ["first", "second"].map((id, index) => ({
+      id,
+      index,
+      tool: {
+        type: "function" as const,
+        function: { name: "lookup", arguments: JSON.stringify({ id }) },
+      },
+    }));
+    const messages = promptToOpenAIChatMessages({
+      type: "chat",
+      messages: [
+        { role: "assistant", content: "", toolCalls: calls },
+        { role: "tool", to: "second", name: "lookup", content: "B" },
+        { role: "tool", to: "first", name: "lookup", content: "A" },
+      ],
+    });
+    const prompt = openAIChatMessagesToPrompt(messages);
+    expect(promptToOpenAIChatMessages(prompt)).toEqual(messages);
+  });
+
+  it("uses the original position for missing tool indexes and skips incomplete calls", () => {
+    const fn = { name: "lookup", arguments: "{}" };
+    const prompt = openAIChatMessagesToPrompt([{
+      role: "assistant",
+      tool_calls: [
+        { type: "function", id: "first", index: 5, function: fn },
+        { type: "function", function: fn },
+        { type: "function", id: "third", function: fn },
+      ],
+    }]);
+    expect(promptToOpenAIChatMessages(prompt)[0].tool_calls).toEqual([
+      { type: "function", id: "first", index: 5, function: fn },
+      { type: "function", id: "third", index: 2, function: fn },
+    ]);
+  });
+
   it("keeps participant names for string and multipart content", () => {
     const prompt = openAIChatMessagesToPrompt([
       { role: "system", name: "guide", content: "Help" },

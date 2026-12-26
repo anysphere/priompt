@@ -103,6 +103,8 @@ export interface ChatCompletionRequestMessage {
 	 * @memberof ChatCompletionRequestMessage
 	 */
 	'function_call'?: ChatCompletionRequestMessageFunctionCall;
+	'tool_calls'?: ChatCompletionRequestMessageToolCall[];
+	'tool_call_id'?: string;
 }
 
 export interface ChatCompletionRequestMessageWithoutImages {
@@ -130,6 +132,8 @@ export interface ChatCompletionRequestMessageWithoutImages {
 	 * @memberof ChatCompletionRequestMessage
 	 */
 	'function_call'?: ChatCompletionRequestMessageFunctionCall;
+	'tool_calls'?: ChatCompletionRequestMessageToolCall[];
+	'tool_call_id'?: string;
 }
 
 export interface CreateChatCompletionRequest {
