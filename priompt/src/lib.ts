@@ -1464,6 +1464,7 @@ async function renderWithLevelAndCountTokens(elem: NormalizedNode[] | Normalized
 						content: isPlainPrompt(p.prompt) ? p.prompt : (p.prompt?.text ?? ""),
 						toolCalls: elem.toolCalls,
 					}
+					extraTokenCount += await countToolCallTokens(elem.toolCalls, tokenizer, countFunctionCallMessageTokens);
 				} else {
 					message = {
 						role: elem.role,
@@ -2964,6 +2965,9 @@ async function countMsgTokensFast_UNSAFE(message: ChatPromptMessage, tokenizer: 
 		return (await countFunctionCallMessageTokensFast_UNSAFE(message.functionCall, tokenizer)) + (message.content !== undefined ? (await numTokensPromptStringFast_UNSAFE(message.content, tokenizer)) : 0);
 	} else {
 		let numTokens = await numTokensPromptStringFast_UNSAFE(message.content ?? "", tokenizer);
+		if (message.role === 'assistant' && message.toolCalls?.length) {
+			numTokens += await countToolCallTokens(message.toolCalls, tokenizer, countFunctionCallMessageTokensFast_UNSAFE);
+		}
 		if (message.role === 'user' && message.images !== undefined) {
 			message.images.forEach(image => {
 				// numTokensForImage is synchronous and fast anyways, so nothing needed here
@@ -2981,6 +2985,9 @@ export async function countMsgTokens(message: ChatPromptMessage, tokenizer: Prio
 		return (await countFunctionCallMessageTokens(message.functionCall, tokenizer)) + (message.content !== undefined ? (await numTokensPromptString(message.content, tokenizer)) : 0);
 	} else {
 		let numTokens = await numTokensPromptString(message.content ?? "", tokenizer);
+		if (message.role === 'assistant' && message.toolCalls?.length) {
+			numTokens += await countToolCallTokens(message.toolCalls, tokenizer, countFunctionCallMessageTokens);
+		}
 		if (message.role === 'user' && message.images !== undefined) {
 			message.images.forEach(image => {
 				numTokens += numTokensForImage(image.image_url.dimensions, image.image_url.detail);
@@ -2988,6 +2995,16 @@ export async function countMsgTokens(message: ChatPromptMessage, tokenizer: Prio
 		}
 		return numTokens;
 	}
+}
+
+// Use the same estimate for each tool function as for a legacy function call.
+async function countToolCallTokens(
+	calls: NonNullable<ChatAssistantMessage["toolCalls"]>,
+	tokenizer: PriomptTokenizer,
+	countCall: typeof countFunctionCallMessageTokens,
+): Promise<number> {
+	const counts = await Promise.all(calls.map(call => countCall(call.tool.function, tokenizer)));
+	return counts.reduce((total, count) => total + count, 0);
 }
 
 async function countFunctionCallMessageTokens(functionCall: { name: string; arguments: string; }, tokenizer: PriomptTokenizer): Promise<number> {
